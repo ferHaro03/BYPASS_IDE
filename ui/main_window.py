@@ -131,7 +131,7 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.setWindowTitle("BYPASS IDE v0.1")
         self.setWindowIcon(QIcon("assets/bypass_logo.png"))
-        self.resize(1000, 650)
+        self.resize(1240, 720)
         self.current_file = None
 
         self.compile_timer = QTimer(self)
@@ -198,7 +198,7 @@ class MainWindow(QMainWindow):
         self.main_h_splitter.widget(1).layout().addWidget(QLabel("WORKSPACE"))
         self.main_h_splitter.widget(1).layout().addWidget(self.center_tabs)
         self.main_h_splitter.addWidget(self.compiler_output)
-        self.main_h_splitter.setSizes([200, 800, 400])
+        self.main_h_splitter.setSizes([190, 730, 480])
 
         # Consola
         self.main_v_splitter = QSplitter(Qt.Orientation.Vertical)

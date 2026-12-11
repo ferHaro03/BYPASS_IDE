@@ -1,6 +1,6 @@
 import unittest
 from core.errors import LexicalError
-from core.lexer import LexerBYPASS
+from core.lexer import BUILTIN_MODULES, LexerBYPASS, Token
 
 
 class TestLexerBYPASS(unittest.TestCase):
@@ -77,6 +77,31 @@ class TestLexerBYPASS(unittest.TestCase):
 
         err_tokens = [t for t in tokens if t.kind == 'T_ERROR']
         self.assertEqual([t.value for t in err_tokens], ['440Hz', '50sec'])
+
+    def test_token_patterns_recorded_accurately(self):
+        legacy_tok = Token('T_VAR_ID', 'x', 1, 1)
+        self.assertEqual(legacy_tok.pattern, "")
+
+        code = 'function MiFx(x) { return x -> Filter(cutoff: 440hz) }\nINPUT -> true'
+        lexer = LexerBYPASS(code)
+        tokens, errors = lexer.tokenize()
+        self.assertEqual(errors, [])
+
+        by_value = {t.value: t for t in tokens if t.kind != 'T_EOF'}
+        self.assertEqual(by_value['function'].pattern, 'function')
+        self.assertEqual(by_value['MiFx'].pattern, r'[A-Z][a-zA-Z0-9_]*')
+        self.assertEqual(by_value['x'].pattern, r'[a-z_][a-zA-Z0-9_]*')
+        self.assertEqual(by_value['->'].pattern, r'->')
+        self.assertEqual(by_value['Filter'].pattern, "|".join(BUILTIN_MODULES))
+        self.assertEqual(by_value['440hz'].pattern, r'\d+(\.\d+)?[a-zA-Z%]*')
+        self.assertEqual(by_value['INPUT'].pattern, 'INPUT')
+        self.assertEqual(by_value['true'].pattern, 'true')
+
+        err_lexer = LexerBYPASS('f = 440Hz\ns = "sin_cierre')
+        err_tokens, _ = err_lexer.tokenize()
+        err_only = [t for t in err_tokens if t.kind == 'T_ERROR']
+        self.assertEqual(err_only[0].pattern, r'\d+(\.\d+)?[a-zA-Z%]*')
+        self.assertEqual(err_only[1].pattern, r'"[^"\n]*')
 
 
 if __name__ == '__main__':

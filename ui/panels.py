@@ -94,8 +94,8 @@ class CompilerOutputPanel(QWidget):
         self.token_summary_label.setObjectName("tokenSummaryLabel")
         tokens_layout.addWidget(self.token_summary_label)
 
-        self.token_table = QTableWidget(0, 4)
-        self.token_table.setHorizontalHeaderLabels(["#", "Token", "Lexema", "Posición"])
+        self.token_table = QTableWidget(0, 5)
+        self.token_table.setHorizontalHeaderLabels(["#", "Token", "Lexema", "Patrón", "Posición"])
         self.token_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.token_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.token_table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
@@ -105,10 +105,13 @@ class CompilerOutputPanel(QWidget):
         self.token_table.setFont(self._mono_font)
 
         t_header = self.token_table.horizontalHeader()
+        t_header.setMinimumSectionSize(32)
         t_header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         t_header.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
-        t_header.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
-        t_header.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
+        t_header.setSectionResizeMode(2, QHeaderView.ResizeMode.Interactive)
+        t_header.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
+        t_header.setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
+        self.token_table.setColumnWidth(2, 120)
         t_header.setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
 
         tokens_layout.addWidget(self.token_table)
@@ -218,28 +221,40 @@ class CompilerOutputPanel(QWidget):
         noun = "token" if count == 1 else "tokens"
         self.token_summary_label.setText(f"Tabla de Tokens · {count} {noun}")
 
-        for row, tok in enumerate(visible_tokens):
-            idx_item = QTableWidgetItem(str(row + 1))
-            idx_item.setForeground(QColor("#75715E"))
+        self.token_table.setUpdatesEnabled(False)
+        try:
+            for row, tok in enumerate(visible_tokens):
+                idx_item = QTableWidgetItem(str(row + 1))
+                idx_item.setForeground(QColor("#75715E"))
 
-            kind_item = QTableWidgetItem(tok.kind)
-            color_hex, is_bold = TOKEN_STYLES.get(tok.kind, ('#F8F8F2', False))
-            kind_item.setForeground(QColor(color_hex))
-            if is_bold:
-                font = QFont(self._mono_font)
-                font.setBold(True)
-                kind_item.setFont(font)
+                kind_item = QTableWidgetItem(tok.kind)
+                color_hex, is_bold = TOKEN_STYLES.get(tok.kind, ('#F8F8F2', False))
+                kind_item.setForeground(QColor(color_hex))
+                if is_bold:
+                    font = QFont(self._mono_font)
+                    font.setBold(True)
+                    kind_item.setFont(font)
 
-            lex_item = QTableWidgetItem(str(tok.value))
-            lex_item.setForeground(QColor('#FF5555' if tok.kind == 'T_ERROR' else '#F8F8F2'))
+                lex_text = str(tok.value)
+                lex_item = QTableWidgetItem(lex_text)
+                lex_item.setForeground(QColor('#FF5555' if tok.kind == 'T_ERROR' else '#F8F8F2'))
+                lex_item.setToolTip(lex_text)
 
-            pos_item = QTableWidgetItem(f"Lín {tok.line}, Col {tok.column}")
-            pos_item.setForeground(QColor("#8F908A"))
+                pat_text = getattr(tok, "pattern", "")
+                pat_item = QTableWidgetItem(pat_text)
+                pat_item.setForeground(QColor("#8BE9FD"))
+                pat_item.setToolTip(pat_text)
 
-            self.token_table.setItem(row, 0, idx_item)
-            self.token_table.setItem(row, 1, kind_item)
-            self.token_table.setItem(row, 2, lex_item)
-            self.token_table.setItem(row, 3, pos_item)
+                pos_item = QTableWidgetItem(f"Lín {tok.line}, Col {tok.column}")
+                pos_item.setForeground(QColor("#8F908A"))
+
+                self.token_table.setItem(row, 0, idx_item)
+                self.token_table.setItem(row, 1, kind_item)
+                self.token_table.setItem(row, 2, lex_item)
+                self.token_table.setItem(row, 3, pat_item)
+                self.token_table.setItem(row, 4, pos_item)
+        finally:
+            self.token_table.setUpdatesEnabled(True)
 
     def update_ast(self, ast_root, parser_enabled=True):
         self.ast_tree.clear()

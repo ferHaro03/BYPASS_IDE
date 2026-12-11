@@ -14,11 +14,12 @@ VALID_UNITS = {'', 'hz', 'ms', 'bpm', 'db', '%'}
 
 
 class Token:
-    def __init__(self, kind, value, line, column):
+    def __init__(self, kind, value, line, column, pattern=""):
         self.kind = kind
         self.value = value
         self.line = line
         self.column = column
+        self.pattern = pattern
 
     def __repr__(self):
         return f"{self.kind:<15} | {self.value}"
@@ -125,6 +126,8 @@ class LexerBYPASS:
             ('T_MISMATCH', r'[^a-zA-Z0-9_\s=!<+*/:;,.(){}\[\]"#>-]+'),
         ]
 
+        rule_patterns = dict(rules)
+        builtin_pattern = "|".join(self.BUILTIN_MODULES)
         regex = '|'.join('(?P<%s>%s)' % pair for pair in rules)
 
         for mo in re.finditer(regex, self.source_code):
@@ -141,18 +144,23 @@ class LexerBYPASS:
             elif kind == 'T_ID':
                 if value in self.KEYWORDS:
                     kind = self.KEYWORDS[value]
+                    pattern = value
                 elif value in self.BUILTIN_MODULES:
                     kind = 'T_BUILTIN_MOD'
+                    pattern = builtin_pattern
                 elif value[0].isupper():
                     kind = 'T_USER_FUN'
+                    pattern = r"[A-Z][a-zA-Z0-9_]*"
                 else:
                     kind = 'T_VAR_ID'
-                self.tokens.append(Token(kind, value, self.line, column))
+                    pattern = r"[a-z_][a-zA-Z0-9_]*"
+                self.tokens.append(Token(kind, value, self.line, column, pattern=pattern))
 
             elif kind == 'T_NUMBER':
                 match_num = re.match(r'^(\d+(?:\.\d+)?)([a-zA-Z%]*)$', value)
                 num_part = match_num.group(1) if match_num else value
                 suffix = match_num.group(2) if match_num else ""
+                num_pattern = rule_patterns['T_NUMBER']
                 if suffix not in VALID_UNITS:
                     if suffix.lower() in VALID_UNITS:
                         sug = (
@@ -172,9 +180,9 @@ class LexerBYPASS:
                             source_line=self._get_source_line(self.line),
                         )
                     )
-                    self.tokens.append(Token('T_ERROR', value, self.line, column))
+                    self.tokens.append(Token('T_ERROR', value, self.line, column, pattern=num_pattern))
                 else:
-                    self.tokens.append(Token('T_NUMBER', value, self.line, column))
+                    self.tokens.append(Token('T_NUMBER', value, self.line, column, pattern=num_pattern))
 
             elif kind == 'T_UNCLOSED_STRING':
                 self.errors.append(
@@ -188,7 +196,9 @@ class LexerBYPASS:
                         source_line=self._get_source_line(self.line),
                     )
                 )
-                self.tokens.append(Token('T_ERROR', value, self.line, column))
+                self.tokens.append(
+                    Token('T_ERROR', value, self.line, column, pattern=rule_patterns['T_UNCLOSED_STRING'])
+                )
 
             elif kind == 'T_MISMATCH':
                 sug = self._build_mismatch_suggestion(value, mo.start(), mo.end())
@@ -205,7 +215,7 @@ class LexerBYPASS:
                 )
 
             else:
-                self.tokens.append(Token(kind, value, self.line, column))
+                self.tokens.append(Token(kind, value, self.line, column, pattern=rule_patterns.get(kind, "")))
 
         self.tokens.append(Token('T_EOF', 'EOF', self.line, 1))
         return self.tokens, self.errors
