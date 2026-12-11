@@ -1,5 +1,17 @@
+import difflib
 import re
 from core.errors import LexicalError
+
+BUILTIN_MODULES = [
+    'Gain', 'Fuzz', 'Gate',
+    'Filter', 'EQ',
+    'Delay', 'Reverb',
+    'LFO', 'Chorus',
+    'Mixer',
+]
+
+VALID_UNITS = {'', 'hz', 'ms', 'bpm', 'db', '%'}
+
 
 class Token:
     def __init__(self, kind, value, line, column):
@@ -11,89 +23,120 @@ class Token:
     def __repr__(self):
         return f"{self.kind:<15} | {self.value}"
 
+
 class LexerBYPASS:
     def __init__(self, source_code):
         self.source_code = source_code
+        self.source_lines = source_code.splitlines()
         self.tokens = []
         self.errors = []
         self.line = 1
         self.line_start = 0
-        
+
         # Diccionario de Palabras Reservadas
         self.KEYWORDS = {
             'function': 'T_FUNCTION',
-            'return':   'T_RETURN',
-            'if':       'T_IF',
-            'else':     'T_ELSE',
-            'for':      'T_FOR',
-            'in':       'T_IN',
-            'ui_layout':'T_LAYOUT',
-            'knob':     'T_KNOB',
-            'switch':   'T_SWITCH',
-            'slider':   'T_SLIDER',
-            'label':    'T_LABEL',
-            'monitor':     'T_MONITOR',
-            'oscilloscope':'T_OSCILLO',
-            'spectrum':    'T_SPECTRUM',
-            'INPUT':    'T_INPUT',
-            'OUTPUT':   'T_OUTPUT'
+            'return': 'T_RETURN',
+            'if': 'T_IF',
+            'else': 'T_ELSE',
+            'for': 'T_FOR',
+            'in': 'T_IN',
+            'true': 'T_BOOL',
+            'false': 'T_BOOL',
+            'ui_layout': 'T_LAYOUT',
+            'knob': 'T_KNOB',
+            'switch': 'T_SWITCH',
+            'slider': 'T_SLIDER',
+            'label': 'T_LABEL',
+            'monitor': 'T_MONITOR',
+            'oscilloscope': 'T_OSCILLO',
+            'spectrum': 'T_SPECTRUM',
+            'INPUT': 'T_INPUT',
+            'OUTPUT': 'T_OUTPUT',
         }
 
         # Módulos nativos
-        self.BUILTIN_MODULES = [
-            'Gain', 'Fuzz', 'Gate',           
-            'Filter', 'EQ',                   
-            'Delay', 'Reverb',                
-            'LFO', 'Chorus',                  
-            'Mixer'                           
-        ]
+        self.BUILTIN_MODULES = list(BUILTIN_MODULES)
+
+    def _get_source_line(self, line):
+        if not self.source_lines:
+            return ""
+        idx = min(max(1, line), len(self.source_lines)) - 1
+        return self.source_lines[idx]
+
+    def _build_mismatch_suggestion(self, value, start_idx, end_idx):
+        if any(ord(ch) > 127 for ch in value):
+            return (
+                "Los identificadores de BYPASS solo aceptan caracteres ASCII sin tilde ni 'ñ' "
+                "(usa comillas si es texto)."
+            )
+
+        delimiters = set(" \t\r\n(),{}[];:=+-*/!<>\"#.")
+        word_start = start_idx
+        while word_start > 0 and self.source_code[word_start - 1] not in delimiters:
+            word_start -= 1
+
+        word_end = end_idx
+        while word_end < len(self.source_code) and self.source_code[word_end] not in delimiters:
+            word_end += 1
+
+        context_word = self.source_code[word_start:word_end]
+        if len(context_word) > len(value):
+            cleaned = re.sub(r'[^a-zA-Z0-9_]', '', context_word)
+            candidates = self.BUILTIN_MODULES + list(self.KEYWORDS.keys())
+            matches = difflib.get_close_matches(cleaned, candidates, n=1, cutoff=0.75) if cleaned else []
+            if matches:
+                return f"¿Quisiste escribir '{matches[0]}'?"
+            return f"Revisa la cadena completa '{context_word}' y elimina los símbolos no válidos."
+
+        return "Elimina este carácter no reconocido en el lenguaje."
 
     def tokenize(self):
         rules = [
-            ('T_COMMENT',   r'#.*'),
-            ('T_ARROW',     r'->'),
-            ('T_NUMBER',    r'\d+(\.\d+)?(hz|ms|bpm|db|%)?'),
-            ('T_STRING',    r'"[^"\n]*"'),        # Cadena cerrada correctamente
-            ('T_UNCLOSED_STRING', r'"[^"\n]*'),   # CABALLO DE TROYA: Cadena sin cerrar
-            ('T_ID',        r'[a-zA-Z_][a-zA-Z0-9_]*'),
-            ('T_NEWLINE',   r'\n'),
-            ('T_SKIP',      r'[ \t]+'),
-            ('T_EE',        r'=='),
-            ('T_GE',        r'>='),
-            ('T_LE',        r'<='),
-            ('T_NE',        r'!='),
-            ('T_ASSIGN',    r'='),
-            ('T_GT',        r'>'),
-            ('T_LT',        r'<'),
-            ('T_PLUS',      r'\+'),
-            ('T_MINUS',     r'-'),
-            ('T_MUL',       r'\*'),
-            ('T_DIV',       r'/'),
-            ('T_COLON',     r':'),
+            ('T_COMMENT', r'#.*'),
+            ('T_ARROW', r'->'),
+            ('T_NUMBER', r'\d+(\.\d+)?[a-zA-Z%]*'),
+            ('T_STRING', r'"[^"\n]*"'),
+            ('T_UNCLOSED_STRING', r'"[^"\n]*'),
+            ('T_ID', r'[a-zA-Z_][a-zA-Z0-9_]*'),
+            ('T_NEWLINE', r'\n'),
+            ('T_SKIP', r'[ \t]+'),
+            ('T_EE', r'=='),
+            ('T_GE', r'>='),
+            ('T_LE', r'<='),
+            ('T_NE', r'!='),
+            ('T_ASSIGN', r'='),
+            ('T_GT', r'>'),
+            ('T_LT', r'<'),
+            ('T_PLUS', r'\+'),
+            ('T_MINUS', r'-'),
+            ('T_MUL', r'\*'),
+            ('T_DIV', r'/'),
+            ('T_COLON', r':'),
             ('T_SEMICOLON', r';'),
-            ('T_COMMA',     r','),
-            ('T_DOT',       r'\.'),
-            ('T_LPAREN',    r'\('),
-            ('T_RPAREN',    r'\)'),
-            ('T_LBRACE',    r'\{'),
-            ('T_RBRACE',    r'\}'),
-            ('T_LBRACKET',  r'\['),
-            ('T_RBRACKET',  r'\]'),
-            ('T_MISMATCH',  r'.'), 
+            ('T_COMMA', r','),
+            ('T_DOT', r'\.'),
+            ('T_LPAREN', r'\('),
+            ('T_RPAREN', r'\)'),
+            ('T_LBRACE', r'\{'),
+            ('T_RBRACE', r'\}'),
+            ('T_LBRACKET', r'\['),
+            ('T_RBRACKET', r'\]'),
+            ('T_MISMATCH', r'[^a-zA-Z0-9_\s=!<+*/:;,.(){}\[\]"#>-]+'),
         ]
-        
+
         regex = '|'.join('(?P<%s>%s)' % pair for pair in rules)
-        
+
         for mo in re.finditer(regex, self.source_code):
             kind = mo.lastgroup
             value = mo.group()
             column = mo.start() - self.line_start + 1
-            
+
             if kind == 'T_NEWLINE':
                 self.line_start = mo.end()
                 self.line += 1
                 continue
-            elif kind == 'T_SKIP' or kind == 'T_COMMENT':
+            elif kind in ('T_SKIP', 'T_COMMENT'):
                 continue
             elif kind == 'T_ID':
                 if value in self.KEYWORDS:
@@ -105,40 +148,64 @@ class LexerBYPASS:
                 else:
                     kind = 'T_VAR_ID'
                 self.tokens.append(Token(kind, value, self.line, column))
-                
-            elif kind == 'T_UNCLOSED_STRING':
-                # Pasa directamente al Parser para ser juzgado como Error Sintáctico
-                self.tokens.append(Token(kind, value, self.line, column))
-                
-            elif kind == 'T_MISMATCH':
-                start_idx = mo.start()
-                delimiters = " \t\n(),{}[];:->=+" 
-                
-                word_start = start_idx
-                while word_start > 0 and self.source_code[word_start - 1] not in delimiters:
-                    word_start -= 1
-                    
-                word_end = start_idx + 1
-                while word_end < len(self.source_code) and self.source_code[word_end] not in delimiters:
-                    word_end += 1
-                    
-                context_word = self.source_code[word_start:word_end]
-                
-                if len(context_word) > 1:
-                    sug = f"Revisa la cadena completa '{context_word}'."
+
+            elif kind == 'T_NUMBER':
+                match_num = re.match(r'^(\d+(?:\.\d+)?)([a-zA-Z%]*)$', value)
+                num_part = match_num.group(1) if match_num else value
+                suffix = match_num.group(2) if match_num else ""
+                if suffix not in VALID_UNITS:
+                    if suffix.lower() in VALID_UNITS:
+                        sug = (
+                            f"Las unidades deben escribirse en minúsculas. "
+                            f"¿Quisiste escribir '{num_part}{suffix.lower()}'?"
+                        )
+                    else:
+                        sug = "Usa una unidad válida ('hz', 'ms', 'bpm', 'db', '%') o un número sin unidad."
+                    self.errors.append(
+                        LexicalError(
+                            line=self.line,
+                            column=column,
+                            message=f"Unidad física inválida '{suffix}' en '{value}'.",
+                            suggestion=sug,
+                            code="E103",
+                            length=len(value),
+                            source_line=self._get_source_line(self.line),
+                        )
+                    )
+                    self.tokens.append(Token('T_ERROR', value, self.line, column))
                 else:
-                    sug = "Elimina este carácter no reconocido en el lenguaje."
-                    
-                # TIPADO ESTRICTO: Instanciamos el objeto LexicalError
-                error_obj = LexicalError(
-                    line=self.line, 
-                    column=column, 
-                    message=f"Carácter ilegal '{value}'", 
-                    suggestion=sug
+                    self.tokens.append(Token('T_NUMBER', value, self.line, column))
+
+            elif kind == 'T_UNCLOSED_STRING':
+                self.errors.append(
+                    LexicalError(
+                        line=self.line,
+                        column=column,
+                        message=f"Cadena de texto sin cerrar: {value}",
+                        suggestion="Añade una comilla doble '\"' al final de la cadena antes del salto de línea.",
+                        code="E102",
+                        length=len(value),
+                        source_line=self._get_source_line(self.line),
+                    )
                 )
-                self.errors.append(error_obj)
+                self.tokens.append(Token('T_ERROR', value, self.line, column))
+
+            elif kind == 'T_MISMATCH':
+                sug = self._build_mismatch_suggestion(value, mo.start(), mo.end())
+                self.errors.append(
+                    LexicalError(
+                        line=self.line,
+                        column=column,
+                        message=f"Carácter ilegal '{value}'",
+                        suggestion=sug,
+                        code="E101",
+                        length=len(value),
+                        source_line=self._get_source_line(self.line),
+                    )
+                )
+
             else:
                 self.tokens.append(Token(kind, value, self.line, column))
-        
+
         self.tokens.append(Token('T_EOF', 'EOF', self.line, 1))
         return self.tokens, self.errors

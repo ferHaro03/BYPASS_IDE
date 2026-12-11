@@ -55,6 +55,12 @@ class BypassHighlighter(QSyntaxHighlighter):
         for widget in gui_widgets:
             self.rules.append((re.compile(widget), gui_fmt))
 
+        # --- 6.5 BOOLEANOS (Morado negrita) ---
+        bool_fmt = QTextCharFormat()
+        bool_fmt.setForeground(QColor("#AE81FF"))
+        bool_fmt.setFontWeight(QFont.Weight.Bold)
+        self.rules.append((re.compile(r'\b(true|false)\b'), bool_fmt))
+
         # --- 7. NÚMEROS Y UNIDADES (Morado) ---
         num_fmt = QTextCharFormat()
         num_fmt.setForeground(QColor("#AE81FF"))
