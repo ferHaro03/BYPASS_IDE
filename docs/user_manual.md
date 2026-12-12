@@ -217,6 +217,7 @@ Cuando ocurre un error, el IDE lo subraya en el editor y muestra su código, ubi
 | **`E101`** | Carácter ilegal o no ASCII (`ñ`, tildes, `@`, `\$`, `&`) fuera de comillas o comentarios. | `Ga&in(volume: 0.9)` o `señal = INPUT` | Elimina el símbolo inválido (`Gain`) o usa caracteres ASCII (`senal`). |
 | **`E102`** | Cadena de texto sin cerrar antes del salto de línea. | `estilo = "vintage` | Cierra la cadena con comilla doble: `"vintage"`. |
 | **`E103`** | Unidad física inválida o escrita en mayúsculas. | `Filter(cutoff: 440Hz)` o `Delay(time: 50sec)` | Usa unidades válidas en minúsculas: `hz`, `ms`, `bpm`, `db`, `%`. |
+| **`E104`** | Palabra reservada o módulo nativo mal escrito. | `funtion Fx(x)` o `INPTU -> OUTPUT` | Corrige la palabra según la sugerencia, por ejemplo `function` o `INPUT`. |
 
 ### Errores Sintácticos (`E2xx`)
 | Código | Causa | Ejemplo Erróneo | Solución |

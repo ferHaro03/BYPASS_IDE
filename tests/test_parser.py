@@ -147,6 +147,21 @@ class TestParserBYPASS(unittest.TestCase):
         self.assertIsInstance(err_unit[0], LexicalError)
         self.assertEqual(err_unit[0].code, "E103")
 
+    def test_e104_recovers_function_ast_without_syntax_cascade(self):
+        _, ast, errors = compile_source("funtion Fx(x) {\n  return x\n}")
+
+        self.assertEqual(len(errors), 1)
+        self.assertIsInstance(errors[0], LexicalError)
+        self.assertEqual(errors[0].code, "E104")
+        self.assertIsInstance(ast.statements[0], FunctionDeclNode)
+
+    def test_e203_is_preserved_when_same_line_has_e104(self):
+        _, _, errors = compile_source("funtion Fx(x) { return x")
+
+        self.assertEqual([error.code for error in errors], ["E104", "E203"])
+        self.assertIsInstance(errors[0], LexicalError)
+        self.assertIsInstance(errors[1], BypassSyntaxError)
+
     def test_ast_metadata_and_semantics_compatibility(self):
         code = (
             "function Fx(a, b) {\n"

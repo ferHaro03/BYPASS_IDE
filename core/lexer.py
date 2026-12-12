@@ -65,6 +65,76 @@ class LexerBYPASS:
         idx = min(max(1, line), len(self.source_lines)) - 1
         return self.source_lines[idx]
 
+    def _match_misspelled_reserved(self, value):
+        keywords_by_lower = {keyword.lower(): keyword for keyword in self.KEYWORDS}
+        lowered = value.lower()
+
+        for normalized, keyword in keywords_by_lower.items():
+            if lowered == normalized:
+                return keyword, self.KEYWORDS[keyword], keyword
+
+        short_keywords = ('if', 'in', 'for')
+        if len(value) == 3:
+            for keyword in short_keywords:
+                if self._matches_short_keyword_typo(keyword, lowered):
+                    return keyword, self.KEYWORDS[keyword], keyword
+
+        if '_' not in value or lowered.startswith('ui'):
+            long_keywords = [keyword for keyword in keywords_by_lower if len(keyword) >= 4]
+            for keyword in long_keywords:
+                if self._is_adjacent_transposition(keyword, lowered):
+                    expected = keywords_by_lower[keyword]
+                    return expected, self.KEYWORDS[expected], expected
+
+            matches = difflib.get_close_matches(lowered, long_keywords, n=1, cutoff=0.78)
+            if matches:
+                keyword = keywords_by_lower[matches[0]]
+                return keyword, self.KEYWORDS[keyword], keyword
+
+        if value[0].isupper() and len(value) >= 4:
+            modules_by_lower = {module.lower(): module for module in self.BUILTIN_MODULES}
+            matches = difflib.get_close_matches(
+                lowered, list(modules_by_lower), n=1, cutoff=0.80
+            )
+            if matches:
+                module = modules_by_lower[matches[0]]
+                return module, 'T_BUILTIN_MOD', "|".join(self.BUILTIN_MODULES)
+
+        return None
+
+    @staticmethod
+    def _matches_short_keyword_typo(expected, actual):
+        if expected == 'for':
+            return LexerBYPASS._is_adjacent_transposition(expected, actual)
+
+        return (
+            len(actual) == 3
+            and any(
+                actual[:index] + actual[index + 1:] == expected
+                and (
+                    (index > 0 and actual[index] == actual[index - 1])
+                    or (index + 1 < len(actual) and actual[index] == actual[index + 1])
+                )
+                for index in range(len(actual))
+            )
+        )
+
+    @staticmethod
+    def _is_adjacent_transposition(expected, actual):
+        if len(expected) != len(actual):
+            return False
+        mismatches = [
+            index
+            for index, (left, right) in enumerate(zip(expected, actual))
+            if left != right
+        ]
+        return (
+            len(mismatches) == 2
+            and mismatches[1] == mismatches[0] + 1
+            and expected[mismatches[0]] == actual[mismatches[1]]
+            and expected[mismatches[1]] == actual[mismatches[0]]
+        )
+
     def _build_mismatch_suggestion(self, value, start_idx, end_idx):
         if any(ord(ch) > 127 for ch in value):
             return (
@@ -148,12 +218,37 @@ class LexerBYPASS:
                 elif value in self.BUILTIN_MODULES:
                     kind = 'T_BUILTIN_MOD'
                     pattern = builtin_pattern
-                elif value[0].isupper():
-                    kind = 'T_USER_FUN'
-                    pattern = r"[A-Z][a-zA-Z0-9_]*"
                 else:
-                    kind = 'T_VAR_ID'
-                    pattern = r"[a-z_][a-zA-Z0-9_]*"
+                    misspelled = self._match_misspelled_reserved(value)
+                    if misspelled:
+                        expected_lexeme, expected_kind, expected_pattern = misspelled
+                        self.errors.append(
+                            LexicalError(
+                                line=self.line,
+                                column=column,
+                                message=f"Palabra reservada mal escrita: '{value}'.",
+                                suggestion=f"¿Quisiste escribir '{expected_lexeme}'?",
+                                code="E104",
+                                length=len(value),
+                                source_line=self._get_source_line(self.line),
+                            )
+                        )
+                        self.tokens.append(
+                            Token(
+                                expected_kind,
+                                expected_lexeme,
+                                self.line,
+                                column,
+                                pattern=expected_pattern,
+                            )
+                        )
+                        continue
+                    elif value[0].isupper():
+                        kind = 'T_USER_FUN'
+                        pattern = r"[A-Z][a-zA-Z0-9_]*"
+                    else:
+                        kind = 'T_VAR_ID'
+                        pattern = r"[a-z_][a-zA-Z0-9_]*"
                 self.tokens.append(Token(kind, value, self.line, column, pattern=pattern))
 
             elif kind == 'T_NUMBER':
