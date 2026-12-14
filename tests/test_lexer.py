@@ -88,18 +88,21 @@ class TestLexerBYPASS(unittest.TestCase):
         self.assertIn("T_FUNCTION", [token.kind for token in tokens])
         self.assertIn("T_RETURN", [token.kind for token in tokens])
 
-    def test_e104_misspelled_boolean_ports_and_builtin_module(self):
+    def test_e104_misspelled_booleans_and_ports_while_allowing_user_functions(self):
         code = "pedal = treu\nINPTU -> Fliter(cutoff: 500hz) -> OUTPT"
         lexer = LexerBYPASS(code)
         tokens, errors = lexer.tokenize()
 
-        self.assertEqual([error.code for error in errors], ["E104"] * 4)
-        for error, suggestion in zip(errors, ("'true'", "'INPUT'", "'Filter'", "'OUTPUT'")):
+        self.assertEqual([error.code for error in errors], ["E104"] * 3)
+        for error, suggestion in zip(errors, ("'true'", "'INPUT'", "'OUTPUT'")):
             self.assertIn(suggestion, error.suggestion)
         self.assertEqual(
-            [token.kind for token in tokens if token.value in ("true", "INPUT", "Filter", "OUTPUT")],
-            ["T_BOOL", "T_INPUT", "T_BUILTIN_MOD", "T_OUTPUT"],
+            [token.kind for token in tokens if token.value in ("true", "INPUT", "OUTPUT")],
+            ["T_BOOL", "T_INPUT", "T_OUTPUT"],
         )
+        fliter = next(token for token in tokens if token.value == "Fliter")
+        self.assertEqual(fliter.kind, "T_USER_FUN")
+        self.assertEqual(fliter.pattern, r"[A-Z][a-zA-Z0-9_]*")
 
     def test_e104_misspelled_ui_keywords_recover_reserved_tokens(self):
         lexer = LexerBYPASS('ui_layot { slidr(target: x, label: "X") }')

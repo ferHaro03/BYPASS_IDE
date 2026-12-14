@@ -91,15 +91,6 @@ class LexerBYPASS:
                 keyword = keywords_by_lower[matches[0]]
                 return keyword, self.KEYWORDS[keyword], keyword
 
-        if value[0].isupper() and len(value) >= 4:
-            modules_by_lower = {module.lower(): module for module in self.BUILTIN_MODULES}
-            matches = difflib.get_close_matches(
-                lowered, list(modules_by_lower), n=1, cutoff=0.80
-            )
-            if matches:
-                module = modules_by_lower[matches[0]]
-                return module, 'T_BUILTIN_MOD', "|".join(self.BUILTIN_MODULES)
-
         return None
 
     @staticmethod

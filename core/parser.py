@@ -147,7 +147,7 @@ class IfNode(ASTNode):
 
 
 class ParserBYPASS:
-    VALUE_KINDS = ('T_NUMBER', 'T_STRING', 'T_BOOL', 'T_VAR_ID', 'T_BUILTIN_MOD', 'T_USER_FUN', 'T_ERROR')
+    VALUE_KINDS = ('T_NUMBER', 'T_STRING', 'T_BOOL', 'T_VAR_ID', 'T_BUILTIN_MOD', 'T_USER_FUN', 'T_INPUT', 'T_OUTPUT', 'T_ERROR')
     GLOBAL_BOUNDARY_TOKENS = {'T_FUNCTION', 'T_LAYOUT', 'T_INPUT', 'T_OUTPUT'}
     TOP_LEVEL_DECL_TOKENS = {'T_FUNCTION', 'T_LAYOUT'}
 
@@ -165,6 +165,8 @@ class ParserBYPASS:
         self.current_token = self.tokens[self.pos] if self.tokens else None
         self.last_line = self.current_token.line if self.current_token else 1
         self.last_column = self.current_token.column if self.current_token else 1
+        self.paren_depth = 0
+        self.bracket_depth = 0
         self.errors = []
         self._builtin_lower_map = {m.lower(): m for m in BUILTIN_MODULES}
 
@@ -181,6 +183,14 @@ class ParserBYPASS:
 
     def advance(self):
         if self.current_token:
+            if self.current_token.kind == 'T_LPAREN':
+                self.paren_depth += 1
+            elif self.current_token.kind == 'T_RPAREN' and self.paren_depth > 0:
+                self.paren_depth -= 1
+            elif self.current_token.kind == 'T_LBRACKET':
+                self.bracket_depth += 1
+            elif self.current_token.kind == 'T_RBRACKET' and self.bracket_depth > 0:
+                self.bracket_depth -= 1
             self.last_line = self.current_token.line
             self.last_column = self.current_token.column
         self.pos += 1
@@ -267,6 +277,9 @@ class ParserBYPASS:
 
     # --- MÉTODOS DE LECTURA GRAMATICAL ---
     def parse_module_call(self, module_token):
+        missing_lparen = not (
+            self.current_token and self.current_token.kind == 'T_LPAREN'
+        )
         self.eat('T_LPAREN', "Los módulos deben llevar paréntesis, ej: Filter(cutoff: 500hz)")
         params = []
 
@@ -350,7 +363,8 @@ class ParserBYPASS:
                 if self.current_token and self.current_token.kind == 'T_COMMA':
                     self.advance()
 
-        self.eat('T_RPAREN', "Cierra los parámetros con ')'")
+        if not (missing_lparen and self.current_token and self.current_token.kind == 'T_EOF'):
+            self.eat('T_RPAREN', "Cierra los parámetros con ')'")
         return ModuleCallNode(module_token, params)
 
     def parse_atom(self):
@@ -378,52 +392,83 @@ class ParserBYPASS:
         )
 
         if token.kind in valid_atoms:
-            if token.kind in ('T_VAR_ID', 'T_USER_FUN'):
-                port_matches = difflib.get_close_matches(token.value.upper(), ['INPUT', 'OUTPUT'], n=1, cutoff=0.75)
-                if port_matches:
-                    puerto = port_matches[0]
+            next_tok = self.tokens[self.pos + 1] if self.pos + 1 < len(self.tokens) else None
+            after_next = self.tokens[self.pos + 2] if self.pos + 2 < len(self.tokens) else None
+            has_lparen = next_tok is not None and next_tok.kind == 'T_LPAREN'
+            looks_like_named_args = (
+                next_tok is not None
+                and next_tok.line == token.line
+                and next_tok.kind in ('T_VAR_ID', 'T_LABEL')
+                and after_next is not None
+                and after_next.line == token.line
+                and after_next.kind == 'T_COLON'
+            )
+            looks_like_unopened_close = (
+                next_tok is not None
+                and next_tok.line == token.line
+                and next_tok.kind == 'T_RPAREN'
+                and self.paren_depth == 0
+            )
+
+            if token.kind == 'T_VAR_ID' and (has_lparen or looks_like_named_args):
+                lowered = token.value.lower()
+                matched_mod = self._builtin_lower_map.get(lowered)
+                if not matched_mod:
+                    mod_matches = difflib.get_close_matches(
+                        lowered, list(self._builtin_lower_map.keys()), n=1, cutoff=0.8
+                    )
+                    if mod_matches:
+                        matched_mod = self._builtin_lower_map[mod_matches[0]]
+                if matched_mod:
                     self.report_error(
-                        f"Puerto sospechoso '{token.value}'.",
-                        f"¿Quisiste escribir '{puerto}'?",
+                        f"El módulo nativo '{token.value}' debe iniciar con Mayúscula.",
+                        f"¿Quisiste escribir '{matched_mod}'?",
                         code="E205",
                         token=token,
                     )
-                    token.kind = f'T_{puerto}'
-                    token.value = puerto
-
-            if token.kind == 'T_VAR_ID':
-                next_tok = self.tokens[self.pos + 1] if self.pos + 1 < len(self.tokens) else None
-                if next_tok and next_tok.kind == 'T_LPAREN':
-                    lowered = token.value.lower()
-                    matched_mod = self._builtin_lower_map.get(lowered)
-                    if not matched_mod:
-                        mod_matches = difflib.get_close_matches(
-                            lowered, list(self._builtin_lower_map.keys()), n=1, cutoff=0.8
-                        )
-                        if mod_matches:
-                            matched_mod = self._builtin_lower_map[mod_matches[0]]
-                    if matched_mod:
-                        self.report_error(
-                            f"El módulo nativo '{token.value}' debe iniciar con Mayúscula.",
-                            f"¿Quisiste escribir '{matched_mod}'?",
-                            code="E205",
-                            token=token,
-                        )
-                        token.kind = 'T_BUILTIN_MOD'
-                        token.value = matched_mod
+                    token.kind = 'T_BUILTIN_MOD'
+                    token.value = matched_mod
+                else:
+                    stripped = token.value.lstrip("_")
+                    cap_name = (stripped[0].upper() + stripped[1:]) if stripped else "MiFuncion"
+                    self.report_error(
+                        f"La función o módulo '{token.value}' debe iniciar con Mayúscula.",
+                        f"Renómbralo a '{cap_name}' si es una llamada de función.",
+                        code="E205",
+                        token=token,
+                    )
 
             self.advance()
             if self.current_token and self.current_token.kind == 'T_LPAREN':
                 return self.parse_module_call(token)
+
+            if (
+                token.kind in ('T_BUILTIN_MOD', 'T_USER_FUN', 'T_MONITOR', 'T_VAR_ID')
+                and (looks_like_named_args or looks_like_unopened_close)
+            ):
+                return self.parse_module_call(token)
+
             return AtomicNode(token)
 
+        err_line = token.line
+        start_paren_depth = self.paren_depth
+        start_bracket_depth = self.bracket_depth
         self.report_error(
             f"Elemento irreconocible '{token.value}'.",
             "Usa INPUT, OUTPUT, módulos nativos, variables o literales válidos.",
             code="E201",
             token=token,
         )
-        self.advance()
+        while (
+            self.current_token
+            and self.current_token.kind not in ('T_EOF', 'T_RBRACE', 'T_LBRACE', 'T_SEMICOLON')
+            and self.current_token.line == err_line
+        ):
+            if self.current_token.kind == 'T_RPAREN' and start_paren_depth > 0:
+                break
+            if self.current_token.kind == 'T_RBRACKET' and start_bracket_depth > 0:
+                break
+            self.advance()
         return AtomicNode(self.DummyToken(token.value, line=token.line, column=token.column))
 
     def parse_routing(self):
@@ -670,7 +715,7 @@ class ParserBYPASS:
                 return AssignmentNode(target_token, value)
 
             if (
-                token.kind in ('T_NUMBER', 'T_STRING', 'T_BOOL', 'T_BUILTIN_MOD')
+                token.kind in ('T_NUMBER', 'T_STRING', 'T_BOOL', 'T_BUILTIN_MOD', 'T_USER_FUN', 'T_INPUT', 'T_OUTPUT')
                 and next_token
                 and next_token.kind == 'T_ASSIGN'
             ):

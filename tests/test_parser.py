@@ -41,6 +41,46 @@ class TestParserBYPASS(unittest.TestCase):
         self.assertEqual(len(errors2), 1)
         self.assertEqual(errors2[0].code, "E201")
 
+    def test_e201_missing_lparen_and_invalid_symbols_no_cascade(self):
+        code = 'filtro_cinta = Filter type: "LP", cutoff: desgaste, q: 0.8)'
+        _, ast, errors = compile_source(code)
+        self.assertEqual(len(errors), 1)
+        self.assertIsInstance(errors[0], BypassSyntaxError)
+        self.assertEqual(errors[0].code, "E201")
+        self.assertIn("(", str(errors[0]))
+
+        assign = ast.statements[0]
+        self.assertIsInstance(assign, AssignmentNode)
+        self.assertIsInstance(assign.value, ModuleCallNode)
+        self.assertEqual(
+            [param.name_token.value for param in assign.value.params],
+            ["type", "cutoff", "q"],
+        )
+        self.assertTrue(all(isinstance(param, NamedArg) for param in assign.value.params))
+
+        _, ast_fuzz, fuzz_errors = compile_source("fuzz gain: 0.5")
+        self.assertEqual([error.code for error in fuzz_errors], ["E205", "E201"])
+        fuzz_call = ast_fuzz.statements[0]
+        self.assertIsInstance(fuzz_call, ModuleCallNode)
+        self.assertEqual(fuzz_call.token.value, "Fuzz")
+        self.assertEqual(len(fuzz_call.params), 1)
+
+        invalid_code = "a = : , )\nx = 1"
+        _, invalid_ast, invalid_errors = compile_source(invalid_code)
+        self.assertEqual(len(invalid_errors), 1)
+        self.assertEqual(invalid_errors[0].code, "E201")
+        self.assertEqual(invalid_errors[0].line, 1)
+        self.assertIsInstance(invalid_ast.statements[1], AssignmentNode)
+        self.assertEqual(invalid_ast.statements[1].target, "x")
+
+        _, if_ast, if_errors = compile_source("if (: ) { INPUT -> OUTPUT }")
+        self.assertEqual([error.code for error in if_errors], ["E201", "E201"])
+        self.assertEqual(len(if_ast.statements[0].true_body), 1)
+        self.assertIsInstance(if_ast.statements[0].true_body[0], AudioRouteNode)
+
+        _, _, clean_errors = compile_source("INPUT -> ClassicFuzz -> OUTPUT")
+        self.assertEqual(clean_errors, [])
+
     def test_e202_incomplete_routing(self):
         for bad_code in ("INPUT ->", "INPUT -> -> OUTPUT", "[INPUT ->] -> OUTPUT"):
             with self.subTest(code=bad_code):
@@ -115,6 +155,9 @@ class TestParserBYPASS(unittest.TestCase):
             "Gain = Fuzz(gain: 0.5)",
             '"texto" = 1',
             "true = 1",
+            "INPUT = 1",
+            "OUTPUT = 1",
+            "Foo = 1",
         ):
             with self.subTest(code=bad_code):
                 _, _, errors = compile_source(bad_code)
@@ -135,6 +178,16 @@ class TestParserBYPASS(unittest.TestCase):
         self.assertEqual(err_mod[0].code, "E205")
         self.assertIn("Fuzz", err_mod[0].suggestion)
         self.assertIn("Fuzz(gain:0.5)", str(ast_mod))
+
+        for code, expected_name in (
+            ("miEfecto(x: 1)", "MiEfecto"),
+            ("_miEfecto(x: 1)", "MiEfecto"),
+        ):
+            with self.subTest(code=code):
+                _, _, err_fn_call = compile_source(code)
+                self.assertEqual(len(err_fn_call), 1)
+                self.assertEqual(err_fn_call[0].code, "E205")
+                self.assertIn(expected_name, err_fn_call[0].suggestion)
 
     def test_no_cascade_from_e102_and_e103(self):
         _, _, err_str = compile_source('caracter = "vintage\nINPUT -> OUTPUT')
